@@ -1,0 +1,585 @@
+<title>Timesheet Reminder</title>
+<meta name="description" content="A Chrome extension that pops up on whatever page you're browsing until you deal with your timesheet. Free, open source, 100% local.">
+<meta property="og:title" content="Timesheet Reminder">
+<meta property="og:description" content="The popup that won't let you forget your timesheet. Free, open source, 100% local — no servers, no tracking.">
+<meta property="og:image" content="assets/og-settings.png">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/icon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+<style>
+  /* ============================================================
+     DESIGN PLAN
+     Layout concept: a timesheet's own conventions — ruled rows,
+     tabular monospace numerals for times/counts, and a hero built
+     from a faithful, fully interactive recreation of the actual
+     reminder popup (not a screenshot, not an abstract illustration).
+     Color: brand blue (from the extension icon) as the one accent;
+     green/orange reserved as semantic matches to the real
+     Acknowledge/Action buttons, never used decoratively elsewhere.
+     Type: Space Grotesk (display) + Inter (body) + JetBrains Mono
+     (times, counters, the "spec sheet") — three roles, used by role.
+     ============================================================ */
+  :root {
+    --bg: #f6f8fb;
+    --surface: #ffffff;
+    --surface-alt: #eef2f7;
+    --border: #dde3ec;
+    --text: #182230;
+    --text-dim: #5b6778;
+    --accent: #2980b9;
+    --accent-soft: #e8f2fa;
+    --accent-dark: #1f6391;
+    --success: #168753;
+    --success-soft: #e4f6ec;
+    --warn: #d88200;
+    --warn-soft: #fdf0dc;
+    --danger: #c0392b;
+    --danger-soft: #fdecea;
+    --kofi: #ff5e5b;
+
+    --font-display: 'Space Grotesk', 'Helvetica Neue', Arial, sans-serif;
+    --font-body: 'Inter', 'Helvetica Neue', Arial, sans-serif;
+    --font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0e1520;
+      --surface: #151e2b;
+      --surface-alt: #1b2634;
+      --border: #2a3749;
+      --text: #e9eef6;
+      --text-dim: #94a3b8;
+      --accent: #5aafe6;
+      --accent-soft: #1a2d3d;
+      --accent-dark: #86c5f2;
+      --success: #3ddc84;
+      --success-soft: #122c20;
+      --warn: #f0a33d;
+      --warn-soft: #2e2113;
+      --danger: #ef6a5a;
+      --danger-soft: #311815;
+      --kofi: #ff8d8a;
+      color-scheme: dark;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #0e1520;
+    --surface: #151e2b;
+    --surface-alt: #1b2634;
+    --border: #2a3749;
+    --text: #e9eef6;
+    --text-dim: #94a3b8;
+    --accent: #5aafe6;
+    --accent-soft: #1a2d3d;
+    --accent-dark: #86c5f2;
+    --success: #3ddc84;
+    --success-soft: #122c20;
+    --warn: #f0a33d;
+    --warn-soft: #2e2113;
+    --danger: #ef6a5a;
+    --danger-soft: #311815;
+    --kofi: #ff8d8a;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    line-height: 1.55;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  img { max-width: 100%; display: block; }
+  a { color: var(--accent); }
+  h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; line-height: 1.15; margin: 0; }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  section { padding-block: 72px; }
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  /* ---------- Header ---------- */
+  header.site {
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(8px);
+    z-index: 20;
+  }
+  .nav-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-block: 14px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-weight: 700; font-size: 17px; }
+  .brand img { width: 30px; height: 30px; border-radius: 7px; }
+  nav.links { display: flex; gap: 26px; font-size: 14.5px; }
+  nav.links a { color: var(--text-dim); text-decoration: none; }
+  nav.links a:hover { color: var(--text); }
+  @media (max-width: 720px) { nav.links { display: none; } }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: 14.5px;
+    padding: 11px 20px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    text-decoration: none;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent-dark); }
+  .btn-ghost { background: transparent; color: var(--text); border-color: var(--border); }
+  .btn-ghost:hover { border-color: var(--text-dim); }
+  .btn-sm { padding: 8px 14px; font-size: 13.5px; }
+
+  /* ---------- Hero ---------- */
+  .hero { padding-top: 88px; padding-bottom: 40px; }
+  .hero-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; }
+  @media (max-width: 860px) { .hero-grid { grid-template-columns: 1fr; } }
+  .hero h1 { font-size: clamp(34px, 5vw, 50px); margin-top: 14px; }
+  .hero h1 .accent { color: var(--accent); }
+  .hero p.lede { color: var(--text-dim); font-size: 17.5px; max-width: 46ch; margin-top: 18px; }
+  .hero-ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; align-items: center; }
+  .badge-soon {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-dim);
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    padding: 5px 10px;
+    border-radius: 999px;
+  }
+  .stat-row { display: flex; gap: 28px; margin-top: 34px; flex-wrap: wrap; }
+  .stat .num { font-family: var(--font-mono); font-size: 22px; font-weight: 600; }
+  .stat .label { font-size: 12.5px; color: var(--text-dim); }
+
+  /* ---------- Live demo (hero visual) ---------- */
+  .browser-frame {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 24px 60px -24px rgba(10, 20, 40, 0.35);
+  }
+  .browser-bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface-alt); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .dot.r { background: #ec6a5e; } .dot.y { background: #f4bf4f; } .dot.g { background: #61c454; }
+  .fake-url { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-dim); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; flex: 1; }
+  .fake-page { position: relative; min-height: 300px; padding: 22px; background: linear-gradient(180deg, var(--bg), var(--surface-alt)); }
+  .fake-page .skeleton { opacity: .45; }
+  .fake-page .skel-line { height: 10px; background: var(--border); border-radius: 4px; margin-bottom: 10px; }
+  .fake-page .skel-card { height: 64px; background: var(--border); border-radius: 8px; margin-bottom: 12px; }
+
+  .demo-overlay { position: absolute; inset: 0; background: rgba(8, 14, 26, 0.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .demo-modal { width: min(340px, 100%); background: var(--surface); border-radius: 14px; padding: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.25); }
+  .demo-modal h3 { font-size: 19px; margin-bottom: 8px; }
+  .demo-modal p.msg { font-size: 15px; color: var(--text); margin: 0 0 16px; }
+  .demo-notice { display: none; font-size: 12.5px; background: var(--danger-soft); color: var(--danger); padding: 9px 11px; border-radius: 8px; margin: -6px 0 14px; }
+  .demo-notice.show { display: block; }
+  .demo-btns { display: flex; flex-direction: column; gap: 9px; }
+  .demo-btn { font-family: var(--font-body); font-weight: 600; font-size: 13.5px; padding: 11px; border-radius: 9px; border: none; color: #fff; cursor: pointer; text-align: center; }
+  .demo-btn.ack { background: var(--success); }
+  .demo-btn.snooze { background: var(--accent); }
+  .demo-btn.open { background: var(--warn); }
+  .demo-btn:disabled { opacity: .55; cursor: not-allowed; }
+  .demo-done { text-align: center; padding: 10px 0; }
+  .demo-done .check { font-size: 34px; color: var(--success); }
+  .demo-flash { font-size: 12px; color: var(--text-dim); text-align: center; margin-top: 10px; min-height: 16px; }
+  .demo-replay { font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); text-align: center; margin-top: 14px; background: none; border: none; cursor: pointer; text-decoration: underline; }
+  .demo-caption { text-align: center; font-size: 12.5px; color: var(--text-dim); margin-top: 12px; }
+
+  /* ---------- How it works ---------- */
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 40px; }
+  @media (max-width: 760px) { .steps { grid-template-columns: 1fr; } }
+  .step .n { font-family: var(--font-mono); font-size: 13px; color: var(--accent); border: 1px solid var(--border); background: var(--accent-soft); width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; margin-bottom: 14px; }
+  .step h3 { font-size: 18px; margin-bottom: 8px; }
+  .step p { color: var(--text-dim); font-size: 14.5px; margin: 0; }
+
+  /* ---------- Features ---------- */
+  .feat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; margin-top: 40px; }
+  @media (max-width: 760px) { .feat-grid { grid-template-columns: 1fr; } }
+  .feat { background: var(--surface); padding: 26px; }
+  .feat h3 { font-size: 15.5px; margin-bottom: 8px; }
+  .feat p { color: var(--text-dim); font-size: 13.8px; margin: 0; }
+
+  /* ---------- Recurrence demo ---------- */
+  /* .tabs-wrap is the flex container for BOTH the pill labels and the
+     panels: the radio inputs must be true siblings of .tab-panels (not
+     nested inside a separate .tabs wrapper) for the ~ selector below to
+     reach it. flex-basis:100% drops .tab-panels onto its own row. */
+  .tabs-wrap { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; position: relative; }
+  .tabs-wrap input { position: absolute; opacity: 0; pointer-events: none; }
+  .tabs-wrap label { font-family: var(--font-mono); font-size: 13px; padding: 9px 16px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-dim); cursor: pointer; }
+  .tabs-wrap input:checked + label { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tab-panels { flex-basis: 100%; margin-top: 20px; }
+  .tab-panel { display: none; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 22px 26px; }
+  #tab-minutely:checked ~ .tab-panels #panel-minutely,
+  #tab-daily:checked ~ .tab-panels #panel-daily,
+  #tab-weekly:checked ~ .tab-panels #panel-weekly,
+  #tab-monthly:checked ~ .tab-panels #panel-monthly { display: block; }
+  .schedule-row { display: flex; align-items: baseline; gap: 14px; font-family: var(--font-mono); font-size: 15px; }
+  .schedule-row .time { color: var(--accent); font-weight: 600; min-width: 92px; }
+  .tab-panel p.note { color: var(--text-dim); font-size: 13.8px; margin: 14px 0 0; font-family: var(--font-body); }
+
+  /* ---------- Spec sheet (privacy) ---------- */
+  .spec {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    margin-top: 36px;
+    overflow: hidden;
+  }
+  .spec-row { display: flex; justify-content: space-between; gap: 20px; padding: 14px 22px; font-size: 14px; }
+  .spec-row:not(:last-child) { border-bottom: 1px solid var(--border); }
+  .spec-row .k { color: var(--text-dim); }
+  .spec-row .v { font-family: var(--font-mono); text-align: right; }
+  .spec-row .v.yes { color: var(--success); }
+  .spec-row .v.zero { color: var(--success); }
+
+  /* ---------- FAQ ---------- */
+  details.faq { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; margin-top: 10px; }
+  details.faq summary { cursor: pointer; font-weight: 600; font-size: 15px; list-style: none; }
+  details.faq summary::-webkit-details-marker { display: none; }
+  details.faq summary::before { content: '+ '; color: var(--accent); font-family: var(--font-mono); }
+  details.faq[open] summary::before { content: '\2212 '; }
+  details.faq p { color: var(--text-dim); font-size: 14.5px; margin: 10px 0 0; }
+
+  /* ---------- Final CTA ---------- */
+  .final-cta { text-align: center; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 56px 24px; }
+  .final-cta h2 { font-size: clamp(26px, 4vw, 34px); }
+  .final-cta p { color: var(--text-dim); margin-top: 10px; }
+  .final-cta .hero-ctas { justify-content: center; }
+
+  /* ---------- Footer ---------- */
+  footer { border-top: 1px solid var(--border); padding-block: 36px; margin-top: 20px; }
+  .foot-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 13.5px; color: var(--text-dim); }
+  .foot-links { display: flex; gap: 20px; flex-wrap: wrap; }
+  .foot-links a { color: var(--text-dim); text-decoration: none; }
+  .foot-links a:hover { color: var(--text); }
+  .kofi-link { color: var(--kofi) !important; font-weight: 600; }
+
+  @media (max-width: 480px) {
+    section { padding-block: 52px; }
+    .hero { padding-top: 56px; }
+    .brand { font-size: 14.5px; white-space: nowrap; }
+    .brand img { width: 26px; height: 26px; }
+    .nav-row .btn-sm { padding: 8px 12px; font-size: 13px; }
+  }
+</style>
+
+<header class="site">
+  <div class="wrap nav-row">
+    <div class="brand"><img src="assets/icon-32.png" alt=""> Timesheet Reminder</div>
+    <nav class="links">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-primary btn-sm" href="https://github.com/kipergil/chrome-extention-timesheet-reminder" target="_blank" rel="noopener">View on GitHub</a>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <div class="hero-grid">
+      <div>
+        <p class="eyebrow">For people who forget timesheets</p>
+        <h1>A reminder you<br>can't tab away from<span class="accent">.</span></h1>
+        <p class="lede">Timesheet Reminder pops up right on whatever page you're browsing — not a notification you'll swipe past, a popup you have to actually deal with. Acknowledge it, snooze it, or jump straight to your timesheet.</p>
+        <!-- TODO once the Chrome Web Store listing is live: swap this
+             button's href for the store listing URL, change its label to
+             "Add to Chrome — it's free", and remove the badge-soon span
+             below (both primary CTAs on this page use this same link). -->
+        <div class="hero-ctas">
+          <a class="btn btn-primary" href="https://github.com/kipergil/chrome-extention-timesheet-reminder#installation" target="_blank" rel="noopener">Install from GitHub →</a>
+          <a class="btn btn-ghost" href="#how">See how it works</a>
+          <span class="badge-soon">Chrome Web Store: pending review</span>
+        </div>
+        <div class="stat-row">
+          <div class="stat"><div class="num mono">$0</div><div class="label">cost, forever</div></div>
+          <div class="stat"><div class="num mono">0</div><div class="label">network requests made</div></div>
+          <div class="stat"><div class="num mono">MIT</div><div class="label">license</div></div>
+        </div>
+      </div>
+      <div>
+        <div class="browser-frame">
+          <div class="browser-bar">
+            <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+            <span class="fake-url mono">company-intranet.example.com</span>
+          </div>
+          <div class="fake-page">
+            <div class="skeleton">
+              <div class="skel-line" style="width:40%"></div>
+              <div class="skel-line" style="width:70%"></div>
+              <div class="skel-card"></div>
+              <div class="skel-card"></div>
+            </div>
+            <div class="demo-overlay">
+              <div class="demo-modal" id="demoModal">
+                <div id="demoActive">
+                  <h3>Reminder</h3>
+                  <p class="msg">Time to fill your timesheet!</p>
+                  <p class="demo-notice" id="demoNotice"></p>
+                  <div class="demo-btns">
+                    <button class="demo-btn ack" id="demoAck">Acknowledge</button>
+                    <button class="demo-btn snooze" id="demoSnooze">Snooze 15 min (0/3)</button>
+                    <button class="demo-btn open" id="demoOpen">Open Timesheet</button>
+                  </div>
+                </div>
+                <div id="demoDone" style="display:none">
+                  <div class="demo-done">
+                    <div class="check">✓</div>
+                    <p class="msg" style="margin-top:6px">Acknowledged. See you next time.</p>
+                  </div>
+                </div>
+                <div class="demo-flash" id="demoFlash"></div>
+                <button class="demo-replay" id="demoReplay">↺ reset demo</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="demo-caption">↑ this is the real popup, live — try Snooze a few times</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <p class="eyebrow">How it works</p>
+    <h2 style="font-size: clamp(24px,3.4vw,32px); margin-top:10px;">Three steps. No tab-watching required.</h2>
+    <div class="steps">
+      <div class="step">
+        <div class="n mono">01</div>
+        <h3>Set a schedule</h3>
+        <p>Daily, weekly on whichever days, monthly on a set date, or every N minutes — whatever matches your actual timesheet cadence.</p>
+      </div>
+      <div class="step">
+        <div class="n mono">02</div>
+        <h3>Keep browsing</h3>
+        <p>No pinned tab, no app to remember to check. The alarm wakes the extension and the popup finds you on whatever page is open.</p>
+      </div>
+      <div class="step">
+        <div class="n mono">03</div>
+        <h3>Deal with it on the spot</h3>
+        <p>Acknowledge it, snooze it for later, or click straight through to your own timesheet link — all from the popup itself.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <p class="eyebrow">Features</p>
+    <h2 style="font-size: clamp(24px,3.4vw,32px); margin-top:10px;">Built for how timesheets actually work.</h2>
+    <div class="feat-grid">
+      <div class="feat">
+        <h3>Any recurrence, not just "daily"</h3>
+        <p>Pick specific days of the week, a day of the month, or an every-N-minutes interval — set it up to match your actual pay cycle.</p>
+      </div>
+      <div class="feat">
+        <h3>One click to your real timesheet</h3>
+        <p>Attach a label and a URL to any reminder. The popup's action button opens it directly in a new tab.</p>
+      </div>
+      <div class="feat">
+        <h3>Snooze with a real limit</h3>
+        <p>Configurable snooze length and a max snooze count, so "I'll do it later" can't quietly become "never."</p>
+      </div>
+      <div class="feat">
+        <h3>Catches up when you were away</h3>
+        <p>Laptop asleep when the alarm should've fired? It still catches up the moment you're back, instead of silently skipping that day.</p>
+      </div>
+      <div class="feat">
+        <h3>Timezone aware</h3>
+        <p>Detects your system timezone automatically on install, with a manual override if you travel and don't want it to follow.</p>
+      </div>
+      <div class="feat">
+        <h3>100% local, always</h3>
+        <p>No account, no server, no sync. Everything lives in your browser's own storage and stays there.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="recurrence">
+    <p class="eyebrow">Scheduling</p>
+    <h2 style="font-size: clamp(24px,3.4vw,32px); margin-top:10px;">Pick the pattern, not a workaround.</h2>
+    <div class="tabs-wrap">
+      <input type="radio" name="rtab" id="tab-weekly" checked><label for="tab-weekly">Weekly</label>
+      <input type="radio" name="rtab" id="tab-daily"><label for="tab-daily">Daily</label>
+      <input type="radio" name="rtab" id="tab-monthly"><label for="tab-monthly">Monthly</label>
+      <input type="radio" name="rtab" id="tab-minutely"><label for="tab-minutely">Minutely</label>
+      <div class="tab-panels">
+        <div class="tab-panel" id="panel-weekly">
+          <div class="schedule-row"><span class="time">FRI 15:00</span><span>Time to fill your timesheet!</span></div>
+          <p class="note">Pick one or more days of the week — the default reminder ships as "every Friday at 3:00 PM," but you can add Monday and Wednesday too.</p>
+        </div>
+        <div class="tab-panel" id="panel-daily">
+          <div class="schedule-row"><span class="time">DAILY 09:30</span><span>Log your standup notes</span></div>
+          <p class="note">Fires at the same time every single day — good for teams that log hours daily instead of weekly.</p>
+        </div>
+        <div class="tab-panel" id="panel-monthly">
+          <div class="schedule-row"><span class="time">DAY 01 · 10:00</span><span>Submit monthly expense report</span></div>
+          <p class="note">Triggers on a specific day of the month (1–28, so it works consistently even in February).</p>
+        </div>
+        <div class="tab-panel" id="panel-minutely">
+          <div class="schedule-row"><span class="time">EVERY 5 MIN</span><span>Stretch, drink water, breathe</span></div>
+          <p class="note">Repeats every N minutes, aligned to the hour (:00, :05, :10…) — not just for timesheets, if you want a different kind of nag.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="privacy">
+    <p class="eyebrow">Privacy</p>
+    <h2 style="font-size: clamp(24px,3.4vw,32px); margin-top:10px;">Nothing to trust, because nothing leaves your browser.</h2>
+    <p style="color:var(--text-dim); max-width: 60ch; margin-top: 10px;">The extension needs permission to show a popup on any page you're browsing — that's the one broad permission it asks for. Here's exactly what that does and doesn't mean:</p>
+    <div class="spec">
+      <div class="spec-row"><span class="k">Permissions requested</span><span class="v">storage, alarms</span></div>
+      <div class="spec-row"><span class="k">Host access</span><span class="v">all sites (to show the popup anywhere)</span></div>
+      <div class="spec-row"><span class="k">Network requests made by the extension</span><span class="v zero">0</span></div>
+      <div class="spec-row"><span class="k">Analytics / tracking</span><span class="v zero">none</span></div>
+      <div class="spec-row"><span class="k">Where your reminders are stored</span><span class="v">chrome.storage.local — your device only</span></div>
+      <div class="spec-row"><span class="k">Source code</span><span class="v yes">public, MIT licensed</span></div>
+    </div>
+    <p style="margin-top: 18px;"><a href="https://raw.githubusercontent.com/kipergil/chrome-extention-timesheet-reminder/main/PRIVACY_POLICY.md" target="_blank" rel="noopener">Read the full privacy policy →</a></p>
+  </section>
+
+  <section id="faq">
+    <p class="eyebrow">FAQ</p>
+    <h2 style="font-size: clamp(24px,3.4vw,32px); margin-top:10px;">Before you install.</h2>
+    <div style="margin-top: 24px;">
+      <details class="faq">
+        <summary>Does it still work if my browser was closed when the reminder was due?</summary>
+        <p>Yes. It checks for anything due as soon as the browser (and the extension's background worker) is next running, instead of silently skipping it — there's no separate OS-level notification while Chrome itself isn't running at all.</p>
+      </details>
+      <details class="faq">
+        <summary>Can I have more than one reminder?</summary>
+        <p>As many as you want, each with its own message, schedule, and optional action link — manage them all from the settings page.</p>
+      </details>
+      <details class="faq">
+        <summary>What happens if I keep hitting snooze?</summary>
+        <p>You'll hit the configured snooze limit (3 by default) and the popup will tell you so, with the snooze button disabled until you acknowledge it. No infinite snoozing.</p>
+      </details>
+      <details class="faq">
+        <summary>Does it send my timesheet data anywhere?</summary>
+        <p>There's no concept of "your timesheet data" inside the extension at all — it only stores the reminder text, schedule, and a link you provide. It makes zero network requests of its own.</p>
+      </details>
+      <details class="faq">
+        <summary>Is it actually free?</summary>
+        <p>Yes, fully functional with no paywall. There's an optional Ko-fi link in the settings page if you want to support development — entirely optional.</p>
+      </details>
+    </div>
+  </section>
+
+  <section>
+    <div class="final-cta">
+      <h2>Stop relying on your memory.</h2>
+      <p>Free, open source, and it never phones home.</p>
+      <div class="hero-ctas">
+        <a class="btn btn-primary" href="https://github.com/kipergil/chrome-extention-timesheet-reminder#installation" target="_blank" rel="noopener">Install from GitHub →</a>
+        <a class="btn btn-ghost" href="https://github.com/kipergil/chrome-extention-timesheet-reminder" target="_blank" rel="noopener">Read the source</a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap foot-row">
+    <span>© <span id="year"></span> Timesheet Reminder · MIT License</span>
+    <div class="foot-links">
+      <a href="https://github.com/kipergil/chrome-extention-timesheet-reminder" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://raw.githubusercontent.com/kipergil/chrome-extention-timesheet-reminder/main/PRIVACY_POLICY.md" target="_blank" rel="noopener">Privacy Policy</a>
+      <a href="https://github.com/kipergil/chrome-extention-timesheet-reminder/issues" target="_blank" rel="noopener">Report an issue</a>
+      <a class="kofi-link" href="https://ko-fi.com/kipergil" target="_blank" rel="noopener">☕ Ko-fi</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+  document.getElementById('year').textContent = new Date().getFullYear();
+
+  (function () {
+    const MAX_SNOOZE = 3;
+    let count = 0;
+    let acknowledged = false;
+
+    const ackBtn = document.getElementById('demoAck');
+    const snoozeBtn = document.getElementById('demoSnooze');
+    const openBtn = document.getElementById('demoOpen');
+    const notice = document.getElementById('demoNotice');
+    const active = document.getElementById('demoActive');
+    const done = document.getElementById('demoDone');
+    const flash = document.getElementById('demoFlash');
+    const replay = document.getElementById('demoReplay');
+
+    function flashMsg(msg) {
+      flash.textContent = msg;
+      clearTimeout(flashMsg._t);
+      flashMsg._t = setTimeout(() => { flash.textContent = ''; }, 2200);
+    }
+
+    function render() {
+      if (count >= MAX_SNOOZE) {
+        snoozeBtn.disabled = true;
+        snoozeBtn.textContent = `Snooze Limit Reached (${MAX_SNOOZE}/${MAX_SNOOZE})`;
+        notice.textContent = `Snooze limit reached (${count}/${MAX_SNOOZE}). Please acknowledge this reminder.`;
+        notice.classList.add('show');
+      } else {
+        snoozeBtn.disabled = false;
+        snoozeBtn.textContent = `Snooze 15 min (${count}/${MAX_SNOOZE})`;
+        notice.classList.remove('show');
+      }
+    }
+
+    snoozeBtn.addEventListener('click', () => {
+      if (count >= MAX_SNOOZE) return;
+      count += 1;
+      render();
+      if (count < MAX_SNOOZE) flashMsg('Snoozed — back in 15 minutes.');
+    });
+
+    ackBtn.addEventListener('click', () => {
+      acknowledged = true;
+      active.style.display = 'none';
+      done.style.display = 'block';
+      clearTimeout(flashMsg._t);
+      flash.textContent = '';
+    });
+
+    openBtn.addEventListener('click', () => {
+      flashMsg('In the real extension, this opens your own timesheet link ↗');
+    });
+
+    replay.addEventListener('click', () => {
+      count = 0;
+      acknowledged = false;
+      active.style.display = 'block';
+      done.style.display = 'none';
+      flash.textContent = '';
+      render();
+    });
+
+    render();
+  })();
+</script>
