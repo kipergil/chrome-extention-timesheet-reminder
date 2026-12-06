@@ -1,3 +1,8 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Timesheet Reminder</title>
 <meta name="description" content="A Chrome extension that pops up on whatever page you're browsing until you deal with your timesheet. Free, open source, 100% local.">
 <meta property="og:title" content="Timesheet Reminder">
@@ -88,6 +93,13 @@
   }
 
   * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  /* So that jumping to a #section (via the nav links or a shared URL
+     fragment) doesn't land the target directly behind the sticky
+     header - without this, the header visually covers the section's
+     heading until the user scrolls a little further by hand. */
+  html { scroll-padding-top: 84px; }
+  section[id] { scroll-margin-top: 84px; }
   body {
     background: var(--bg);
     color: var(--text);
@@ -111,13 +123,16 @@
     font-weight: 600;
   }
 
-  /* ---------- Header ---------- */
+  /* ---------- Header ----------
+     Fully opaque background (no backdrop-filter/partial transparency):
+     a sticky header with a translucent blurred background is a known
+     source of cross-browser compositing glitches (stale/incorrectly
+     blurred content showing through during scroll); solid is reliable. */
   header.site {
     border-bottom: 1px solid var(--border);
     position: sticky;
     top: env(safe-area-inset-top, 0px);
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: blur(8px);
+    background: var(--bg);
     z-index: 20;
   }
   .nav-row {
@@ -288,6 +303,8 @@
     .nav-row .btn-sm { padding: 8px 12px; font-size: 13px; }
   }
 </style>
+</head>
+<body>
 
 <header class="site">
   <div class="wrap nav-row">
@@ -583,3 +600,5 @@
     render();
   })();
 </script>
+</body>
+</html>
