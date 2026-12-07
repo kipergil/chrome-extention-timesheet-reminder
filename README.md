@@ -38,6 +38,14 @@ When you first install the extension:
 
 *(Coming soon)*
 
+## Landing Page
+
+`docs/index.html` is a standalone marketing/landing page for promoting the extension, with a live interactive recreation of the actual reminder popup. It has no build step and no dependency on the rest of the project at runtime.
+
+To deploy it for free on GitHub Pages: repo **Settings → Pages → Source → Deploy from a branch → `main` / `/docs`**. It'll be live at `https://<your-username>.github.io/<repo-name>/` within a minute or two. (It also works unpacked locally — just open `docs/index.html` in a browser.)
+
+Once the Chrome Web Store listing is live, update the `href` on the primary "Install from GitHub" buttons in `docs/index.html` to point at the store listing instead (marked with a `TODO` comment in the file).
+
 ## Testing
 
 The reminder scheduling, storage, and background worker logic have a unit test suite (Node's built-in test runner, no dependencies to install):
